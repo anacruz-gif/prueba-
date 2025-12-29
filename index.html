@@ -1,0 +1,153 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>ITU Vida Nueva - Monitor de Vibraciones</title>
+    <script src="https://www.gstatic.com/firebasejs/8.10.0/firebase-app.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/8.10.0/firebase-database.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    
+    <style>
+        :root {
+            --primary: #004a99;
+            --accent: #e31e24;
+            --bg: #f4f7f6;
+        }
+        body { font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; background: var(--bg); margin: 0; padding: 20px; color: #333; }
+        header { text-align: center; margin-bottom: 30px; border-bottom: 3px solid var(--primary); padding-bottom: 10px; }
+        header h1 { color: var(--primary); margin: 0; font-size: 1.8rem; }
+        .datetime { font-weight: bold; color: #666; margin-top: 5px; }
+        
+        .main-container { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; max-width: 1000px; margin: auto; }
+        .card { background: white; padding: 1.5rem; border-radius: 12px; box-shadow: 0 4px 15px rgba(0,0,0,0.1); text-align: center; }
+        
+        .status-box { grid-column: 1 / span 2; display: flex; justify-content: space-around; align-items: center; }
+        .status-label { font-size: 1.1rem; color: #555; }
+        .status-value { font-size: 2.2rem; font-weight: bold; color: var(--accent); }
+
+        .intensity-container { width: 100%; background: #eee; height: 20px; border-radius: 10px; margin-top: 10px; overflow: hidden; }
+        .intensity-bar { width: 0%; height: 100%; background: linear-gradient(90deg, #4caf50, #ffeb3b, #f44336); transition: width 0.3s ease; }
+        
+        canvas { max-height: 300px; }
+
+        @media (max-width: 768px) { .main-container { grid-template-columns: 1fr; } .status-box { flex-direction: column; grid-column: 1; } }
+    </style>
+</head>
+<body>
+
+<header>
+    <h1>Instituto Tecnológico Universitario Vida Nueva</h1>
+    <div id="reloj" class="datetime">Cargando fecha y hora...</div>
+</header>
+
+<div class="main-container">
+    <div class="card status-box">
+        <div>
+            <div class="status-label">GESTO DETECTADO</div>
+            <div id="estado" class="status-value">---</div>
+        </div>
+        <div style="width: 40%;">
+            <div class="status-label">INTENSIDAD / CONFIANZA</div>
+            <div class="intensity-container">
+                <div id="barra-intensidad" class="intensity-bar"></div>
+            </div>
+            <div id="confianza" style="margin-top: 5px; font-weight: bold;">0%</div>
+        </div>
+    </div>
+
+    <div class="card">
+        <h3>Análisis de Probabilidad</h3>
+        <canvas id="chartGestos"></canvas>
+    </div>
+
+    <div class="card">
+        <h3>Historial de Intensidad</h3>
+        <canvas id="chartLinea"></canvas>
+    </div>
+</div>
+
+<script>
+    // --- CONFIGURACIÓN FIREBASE (REEMPLAZA CON TUS DATOS) ---
+    const firebaseConfig = {
+        apiKey: "TU_API_KEY",
+        databaseURL: "TU_URL",
+        projectId: "TU_ID",
+    };
+
+    firebase.initializeApp(firebaseConfig);
+    const db = firebase.database();
+
+    // --- RELOJ EN TIEMPO REAL ---
+    function actualizarReloj() {
+        const ahora = new Date();
+        const opciones = { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric', hour: '2-digit', minute: '2-digit', second: '2-digit' };
+        document.getElementById('reloj').innerText = ahora.toLocaleDateString('es-ES', opciones);
+    }
+    setInterval(actualizarReloj, 1000);
+
+    // --- CONFIGURACIÓN DE GRÁFICAS ---
+    const ctxBar = document.getElementById('chartGestos').getContext('2d');
+    const chartGestos = new Chart(ctxBar, {
+        type: 'bar',
+        data: {
+            labels: ['Gesto 1', 'Gesto 2', 'Gesto 3'], // Ajusta según tus etiquetas de Edge Impulse
+            datasets: [{
+                label: '% Probabilidad',
+                data: [0, 0, 0],
+                backgroundColor: ['#004a99', '#e31e24', '#ffc107']
+            }]
+        },
+        options: { scales: { y: { beginAtZero: true, max: 100 } } }
+    });
+
+    const ctxLine = document.getElementById('chartLinea').getContext('2d');
+    const chartLinea = new Chart(ctxLine, {
+        type: 'line',
+        data: {
+            labels: [],
+            datasets: [{
+                label: 'Intensidad Histórica',
+                data: [],
+                borderColor: '#004a99',
+                tension: 0.4,
+                fill: true,
+                backgroundColor: 'rgba(0, 74, 153, 0.1)'
+            }]
+        },
+        options: { scales: { y: { beginAtZero: true, max: 100 } } }
+    });
+
+    // --- LECTURA DE DATOS ---
+    const ref = db.ref('vibracion');
+    ref.on('value', (snapshot) => {
+        const data = snapshot.val();
+        if (data) {
+            // Actualizar Texto
+            document.getElementById('estado').innerText = data.estado;
+            document.getElementById('confianza').innerText = data.confianza.toFixed(2) + "%";
+            
+            // Actualizar Barra de Intensidad
+            document.getElementById('barra-intensidad').style.width = data.confianza + "%";
+
+            // Actualizar Gráfica de Barras (Ejemplo dinámico)
+            // Aquí podrías mapear las etiquetas exactas de tu modelo
+            chartGestos.data.datasets[0].data = [data.confianza, (100 - data.confianza) / 2, (100 - data.confianza) / 4];
+            chartGestos.update();
+
+            // Actualizar Gráfica de Línea (Historial)
+            const tiempo = new Date().toLocaleTimeString();
+            chartLinea.data.labels.push(tiempo);
+            chartLinea.data.datasets[0].data.push(data.confianza);
+            
+            if(chartLinea.data.labels.length > 10) { // Mantener solo últimos 10 datos
+                chartLinea.data.labels.shift();
+                chartLinea.data.datasets[0].data.shift();
+            }
+            chartLinea.update();
+        }
+    });
+</script>
+
+</body>
+</html>
